@@ -953,7 +953,10 @@ class Twitch:
                 succeeded = False
             if not succeeded:
                 logger.log(CALL, f"Watch requested failed for channel: {channel.name}")
-                await self._watch_sleep(5)
+                # plain sleep: _watch_sleep clears the restart signal on
+                # entry, which would eat a switch that landed during the
+                # failed send_watch and delay the new channel's first fetch
+                await asyncio.sleep(5)
                 continue
             if time() - last_gql_check >= 60.0:
                 last_gql_check = time()

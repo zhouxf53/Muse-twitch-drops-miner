@@ -19,9 +19,16 @@ if [ ! -x "$PYTHON" ]; then
   exit 1
 fi
 
+# Single-instance guard: a second miner session halves or zeroes
+# credit, so refuse to start (and never touch settings/lock) while one runs.
+if pgrep -f "^[^ ]*python[^ ]* [^ ]*main\.py --log" > /dev/null; then
+  echo "ERROR: a miner (main.py) is already running; not starting another" >&2
+  exit 1
+fi
+
 PROXY="${HTTPS_PROXY:-${https_proxy:-}}"
 if [ -n "$PROXY" ]; then
-  python3 - "$SETTINGS" "$PROXY" <<'PYEOF'
+  python3 - "$SETTINGS" "$PROXY" <<'PYEOF' || exit 1
 import json, sys, os
 path, proxy = sys.argv[1], sys.argv[2]
 try:
@@ -39,12 +46,6 @@ PYEOF
   echo "proxy injected into app/settings.json (value redacted), perms 600"
 fi
 
-# Single-instance guard: a second miner session halves or zeroes
-# credit, so refuse to start (and never clear the lock) while one runs.
-if pgrep -f "main.py --log" > /dev/null; then
-  echo "ERROR: a miner (main.py) is already running; not starting another" >&2
-  exit 1
-fi
 # Clear any stale single-instance lock left by a killed run.
 rm -f "$APP_DIR/lock.file"
 

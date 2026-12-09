@@ -17,6 +17,13 @@ this repo tracks a living build, not versioned releases.
   previously assumed `cookies.jar` already existed.
 
 ### Fixed
+- Launcher: malformed `settings.json` now actually aborts the launch
+  (`|| exit 1` on the settings-rewrite step; previously bash carried
+  on and started the miner with no proxy injected). Single-instance
+  check moved above the settings rewrite, with the process pattern
+  anchored so a shell merely mentioning the miner cannot false-match.
+- Failed-watch sleep uses plain `asyncio.sleep` so it cannot eat a
+  restart signal that landed during the failed `send_watch`.
 - Restart signal no longer causes ~30s of silence: the watch loop
   clears `_watching_restart` right before `send_watch` and skips the
   cadence wait when a restart is pending. Previously a stale signal
