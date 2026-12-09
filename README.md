@@ -27,6 +27,54 @@ for every drops window. The reasoning behind the configuration is in
 timing constant, because the obvious "improvements" (removing sleeps,
 bursting requests) are measured regressions.
 
+## Quickstart (zero to mining)
+
+Assumes Linux with Python 3.10+ and `xvfb` installed. Windows/macOS:
+the code changes apply the same way, but launch `main.py` directly
+instead of the shell launcher, and skip Xvfb.
+
+```bash
+# 1. Get upstream and this repo side by side
+git clone https://github.com/DevilXD/TwitchDropsMiner app
+git clone https://github.com/zhouxf53/Muse-twitch-drops-miner parity
+
+# 2. Apply the parity changes
+cd app
+git apply ../parity/patches/02-parity-cadence-channel.patch   # channel.py, vs upstream HEAD
+# twitch.py: port the changes in ../parity/patches/03-parity-and-robustness-twitch.patch
+# (reference diff vs the pre-parity build; src/twitch.py is the full
+# modified file but predates upstream browser login — see Layout caveat)
+cd ..
+
+# 3. Python environment
+python3 -m venv venv
+venv/bin/pip install -r app/requirements.txt
+
+# 4. Tell it what to mine: app/settings.json
+#    {"priority": ["World of Warships"], "enable_badges_emotes": false}
+#    Priority entries are game names exactly as Twitch lists them.
+
+# 5. First-time login (one-time, interactive): run WITHOUT headless
+#    mode; the miner prints a twitch.tv/activate URL + 8-letter code.
+#    The account owner enters the code in a browser logged into
+#    Twitch. Token is saved to app/cookies.jar. Also link the game
+#    account to Twitch (Settings -> Connections) or campaigns are
+#    refused. Details: SKILL.md "First-time login".
+xvfb-run -a venv/bin/python app/main.py --log -vvv
+#    ...enter code, wait for "login success" + websocket connect, Ctrl-C.
+
+# 6. Mine unattended (headless; exits loudly if the token dies)
+cp parity/run-miner-source.sh .   # adapt paths at the top if needed
+timeout --signal=TERM --kill-after=15 7200 ./run-miner-source.sh
+```
+
+Verify it's actually earning: watch `app/log.txt` for
+`Session bound to dropID:` and `Drop progress from GQL:` lines with
+minutes increasing ~1 per minute. Local "active search" estimates
+don't count. **Keep Twitch closed in every browser on the account
+while mining** — one credited session per account; a second session
+steals the slot and the miner earns ~nothing.
+
 ## The three changes that matter
 
 1. **Playlist method, not spade** (`patches/01-spade-to-playlist.patch`) —

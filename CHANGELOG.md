@@ -8,6 +8,9 @@ this repo tracks a living build, not versioned releases.
 ## 2026-12-08
 
 ### Added
+- README Quickstart: zero-to-mining steps for a new user (clone,
+  apply patches, venv, settings, first login, headless launch,
+  verify earning).
 - SKILL.md first-time login section: how the account token is obtained
   (interactive OAuth device-code flow producing `app/cookies.jar`,
   user enters the code, game-account linking requirement). The docs
