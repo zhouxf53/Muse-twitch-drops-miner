@@ -44,16 +44,28 @@ bursting requests) are measured regressions.
    at a player-like playlist cadence. That is the parity configuration.
 
 Plus robustness: 6-minute no-server-progress watchdog that rotates
-channels, request retry backoff capped at 30s (was 180s), session
-dropID logging on every binding change, and a `MINER_SKIP_CHANNELS`
-channel blacklist lever in `can_watch`.
+channels (with a 30-minute skip so channel selection cannot immediately
+re-pick the stalled channel), request retry backoff capped at 30s (was
+180s), session dropID logging on every binding change, a
+`MINER_SKIP_CHANNELS` channel blacklist lever in `can_watch`, and a
+`MINER_HEADLESS=1` guard that exits with an `AUTH_EXPIRED` log line
+instead of hanging on a GUI login prompt when the saved token dies.
 
 ## Layout
 
-- `src/channel.py`, `src/twitch.py` — full modified files, drop-in
-  replacements for the upstream v16-era checkout
-- `patches/` — the same changes as reviewable diffs (01: spade→playlist;
-  02/03: solidified paced-GET build → parity + robustness)
+- `src/channel.py`, `src/twitch.py` — full modified files. **Base
+  caveat:** `src/` derives from a pre-`_browser_login` upstream
+  checkout, so `src/twitch.py` is *not* a drop-in replacement for
+  current upstream HEAD (`99d12fd` at time of writing) — dropping it in
+  would lose browser login. `src/channel.py` diffs cleanly against
+  HEAD. For a fresh upstream clone, apply `patches/02` (channel.py,
+  vs HEAD) and port the `twitch.py` changes using `patches/03` as the
+  reference diff.
+- `patches/` — reviewable diffs (01: spade→playlist for old checkouts;
+  02: channel.py parity vs upstream HEAD; 03: twitch.py parity +
+  robustness vs the pre-parity build)
+- `run-miner-source.sh` — sanitized template launcher (Xvfb, optional
+  proxy injection, headless auth guard); adapt paths to your layout
 - `docs/learnings.md` — the full A/B matrix, dead ends, and the
   per-minute-bucket scoring model that explains partial credit
 - `SKILL.md` — operating playbook (preflight, launch, rate gate,
@@ -61,6 +73,6 @@ channel blacklist lever in `can_watch`.
 
 ## License
 
-TwitchDropsMiner is GPL-3.0; these modifications are shared under the
-same license (see `LICENSE`). All credit for the miner itself goes to
-[DevilXD](https://github.com/DevilXD/TwitchDropsMiner).
+TwitchDropsMiner is MIT licensed; these modifications are shared under
+the same license (see `LICENSE`). All credit for the miner itself goes
+to [DevilXD](https://github.com/DevilXD/TwitchDropsMiner).

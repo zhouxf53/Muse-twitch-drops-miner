@@ -159,6 +159,13 @@ class _AuthState:
                     verification_uri: URL = URL(response_json["verification_uri"])
                     expires_at = now + timedelta(seconds=response_json["expires_in"])
 
+                # ROBUSTNESS: unattended agents must not hang on a GUI prompt
+                if os.environ.get("MINER_HEADLESS") == "1":
+                    logger.error(
+                        "AUTH_EXPIRED: saved token rejected and MINER_HEADLESS=1; "
+                        "re-login interactively to refresh cookies.jar"
+                    )
+                    os._exit(3)
                 # Print the code to the user, open them the activate page so they can type it in
                 await login_form.ask_enter_code(verification_uri, user_code)
 
@@ -456,6 +463,9 @@ class Twitch:
         self.watching_channel: AwaitableValue[Channel] = AwaitableValue()
         self._watching_task: asyncio.Task[None] | None = None
         self._watching_restart = asyncio.Event()
+        # ROBUSTNESS: channels the watchdog rotated away from, id -> skip-until
+        # timestamp. Without this, CHANNEL_SWITCH re-picks the same channel.
+        self._watchdog_skip: dict[int, float] = {}
         # Websocket
         self.websocket = WebsocketPool(self)
         # Maintenance task
@@ -916,14 +926,29 @@ class Twitch:
                 wd_channel_id = channel.id
                 wd_last_minutes = None
                 wd_last_progress_at = time()
+            # ROBUSTNESS watchdog: no server progress for 6 min -> rotate.
+            # Checked before send_watch so repeated watch failures (which
+            # continue past the bottom of the loop) cannot bypass it.
+            if time() - wd_last_progress_at > 360:
+                logger.warning(
+                    f"Watchdog: no server progress on {channel.name} for 6 min "
+                    f"(stuck at {wd_last_minutes}); rotating channel"
+                )
+                self._watchdog_skip[channel.id] = time() + 1800
+                wd_channel_id = None
+                wd_last_minutes = None
+                wd_last_progress_at = time()
+                self.stop_watching()
+                self.change_state(State.CHANNEL_SWITCH)
+                continue
             wait: float = 30.0 - (time() - last_fetch)
             if wait > 0:
-                await asyncio.sleep(wait)
+                await self._watch_sleep(wait)
             last_fetch = time()
             succeeded: bool = await channel.send_watch()
             if not succeeded:
                 logger.log(CALL, f"Watch requested failed for channel: {channel.name}")
-                await asyncio.sleep(5)
+                await self._watch_sleep(5)
                 continue
             if time() - last_gql_check >= 60.0:
                 last_gql_check = time()
@@ -950,6 +975,10 @@ class Twitch:
                     # ROBUSTNESS: log which drop Twitch bound the session to
                     if drop_data["dropID"] != wd_session_drop:
                         wd_session_drop = drop_data["dropID"]
+                        # new drop restarts minutes at ~0; reset the watchdog
+                        # baseline or it false-fires 6 min after a transition
+                        wd_last_minutes = None
+                        wd_last_progress_at = time()
                         logger.log(CALL, f"Session bound to dropID: {wd_session_drop} (channel: {channel.name})")
                     if channel.id != wd_channel_id:
                         wd_channel_id = channel.id
@@ -986,21 +1015,6 @@ class Twitch:
                         handled = True
                     else:
                         logger.log(CALL, "No active drop could be determined")
-            # ROBUSTNESS watchdog: no server progress for 6 min -> rotate channel
-            if (
-                wd_channel_id == channel.id
-                and time() - wd_last_progress_at > 360
-            ):
-                logger.warning(
-                    f"Watchdog: no server progress on {channel.name} for 6 min "
-                    f"(stuck at {wd_last_minutes}); rotating channel"
-                )
-                wd_channel_id = None
-                wd_last_minutes = None
-                wd_last_progress_at = time()
-                self.stop_watching()
-                self.change_state(State.CHANNEL_SWITCH)
-                continue
 
     @task_wrapper(critical=True)
     async def _maintenance_task(self) -> None:
@@ -1041,9 +1055,15 @@ class Twitch:
         # exit early if stream is offline
         if not channel.online:
             return False
+        # ROBUSTNESS: watchdog-rotated channels stay skipped for 30 min
+        skip_until = self._watchdog_skip.get(channel.id)
+        if skip_until is not None:
+            if time() < skip_until:
+                return False
+            del self._watchdog_skip[channel.id]
         # ROBUSTNESS/test lever: channel blacklist via env (comma-separated logins)
         skip = os.environ.get("MINER_SKIP_CHANNELS", "")
-        if skip and channel._login in {s.strip() for s in skip.split(",")}:
+        if skip and channel._login in {s.strip().lower() for s in skip.split(",")}:
             return False
         for campaign in self.inventory:
             if (

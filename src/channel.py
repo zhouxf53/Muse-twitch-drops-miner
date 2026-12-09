@@ -481,13 +481,13 @@ class Channel:
         for stream_chunk_url in chunks_list:
             if stream_chunk_url in self._seen_chunks:
                 continue
-            self._seen_chunks.add(stream_chunk_url)
             async with self._twitch.request(
                 "GET", stream_chunk_url, headers={"Range": "bytes=0-1023"}
             ) as chunk_response:
                 if chunk_response.status not in (200, 206):
                     return False
                 await chunk_response.read()
+            self._seen_chunks.add(stream_chunk_url)
             await asyncio.sleep(1.9)
         return True
 

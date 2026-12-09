@@ -123,6 +123,15 @@ Zero flat minutes in the first two windows. That is parity.
   Cap it at 30s.
 - **Login flake:** roughly 1 in 5 launches hangs on the first
   login-check request. Check the log early; relaunch.
+- **Playlist-length assumption:** the 30s floor matches the common
+  ~15-chunk × 2s ≈ 30s playlist. A low-latency channel with a much
+  shorter playlist (e.g. 6 chunks ≈ 12s) would reintroduce dead air
+  under a hardcoded 30s floor; if parity ever regresses on a specific
+  channel, check its playlist length first.
+- **Partial GETs:** `Range: bytes=0-1023` saves large bandwidth and
+  credits fine today. If Twitch ever rejects Range requests on `.ts`
+  segments, re-test full GETs inside the clean 30s loop — the earlier
+  full-GET arm was confounded by the 94s cycle.
 - The saved device token is bound to the Android client-id; pairing it
   with the web client-id fails auth. The miner also refuses unlinked
   campaigns, and badge/emote campaigns need `enable_badges_emotes`.

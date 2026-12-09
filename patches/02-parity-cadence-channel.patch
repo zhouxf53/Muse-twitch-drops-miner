@@ -1,5 +1,5 @@
---- ../app/channel.py.bak-solidified	2026-12-08 16:16:31.609064174 -0800
-+++ ../app/channel.py	2026-12-08 16:16:31.636156648 -0800
+--- a/channel.py
++++ b/channel.py
 @@ -161,7 +161,7 @@
  class Channel:
      __slots__ = (
@@ -17,32 +17,36 @@
  
      @classmethod
      def from_acl(cls, twitch: Twitch, data: JsonType) -> Channel:
-@@ -473,22 +474,21 @@
+@@ -428,7 +429,6 @@
+         if needs_display:
+             self.display()
+ 
+-    # async def _send_watch_playlist(self) -> bool:
+     async def send_watch(self) -> bool:
+         """
+         This performs a HEAD request on the stream's current playlist,
+@@ -474,12 +474,21 @@
              for chunk in available_chunks.strip().split("\n")
              if chunk.startswith("http")
          ]
--        # DEC 8 TEST 6 (paced GET): burst HEADs may be discounted as bot-like.
--        # Mimic real playback: fetch each chunk once, paced ~2s apart (the
--        # chunk interval), as a partial GET (first 1 KB) instead of a HEAD.
--        seen_chunks: set[URLType] = set()
 +        # ARM 1 (Dec 8): persistent cross-cycle dedup. Fetch only chunks not
 +        # seen in previous playlist fetches, paced 1.9s apart (chunk cadence),
 +        # partial GET. Prune the seen set to the current playlist each cycle.
 +        self._seen_chunks.intersection_update(chunks_list)
          for stream_chunk_url in chunks_list:
--            if stream_chunk_url in seen_chunks:
+-            # sending a HEAD request is enough to advance the drops,
+-            # without downloading the actual stream data
+-            async with self._twitch.request("HEAD", stream_chunk_url) as head_response:
+-                if head_response.status != 200:
 +            if stream_chunk_url in self._seen_chunks:
-                 continue
--            seen_chunks.add(stream_chunk_url)
-+            self._seen_chunks.add(stream_chunk_url)
-             async with self._twitch.request(
-                 "GET", stream_chunk_url, headers={"Range": "bytes=0-1023"}
-             ) as chunk_response:
-                 if chunk_response.status not in (200, 206):
++                continue
++            async with self._twitch.request(
++                "GET", stream_chunk_url, headers={"Range": "bytes=0-1023"}
++            ) as chunk_response:
++                if chunk_response.status not in (200, 206):
                      return False
--                # consume the 1 KB body so the connection is cleanly closed
-                 await chunk_response.read()
--            await asyncio.sleep(2)
++                await chunk_response.read()
++            self._seen_chunks.add(stream_chunk_url)
 +            await asyncio.sleep(1.9)
          return True
  
