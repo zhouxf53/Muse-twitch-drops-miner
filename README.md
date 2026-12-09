@@ -1,5 +1,7 @@
 # Muse-twitch-drops-miner
 
+![Jolly watching Twitch drops](assets/jolly-watching-twitch.webp)
+
 A Twitch drops miner that credits watch time at full rate (~1 credited
 minute per minute watched), built for a **personal agent** (such as
 [Muse](https://muse.ai)) to run unattended on its user's behalf.

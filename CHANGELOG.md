@@ -7,6 +7,10 @@ this repo tracks a living build, not versioned releases.
 
 ## 2026-12-09
 
+### Added
+- Headline image: Jolly watching Twitch drops
+  (`assets/jolly-watching-twitch.webp`).
+
 ### Changed
 - README and repo description trimmed to what-it-is + how-to-use;
   the investigation narrative lives in `docs/learnings.md`.
