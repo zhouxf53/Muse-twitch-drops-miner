@@ -5,6 +5,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Dates are the day the change was measured/merged, not release tags —
 this repo tracks a living build, not versioned releases.
 
+## 2026-12-09
+
+### Verified in production
+- First formal run on the reviewed build: official-channel regional
+  stream, 60-minute drop claimed at ~0.99x (1/60 → 60/60 in 60 min),
+  plus a parallel 60-minute token drop. Parity holds on the official
+  channel, not only community channels.
+- Two host runtime restarts killed the miner mid-run; relaunched
+  within ~1-2 min each with no material credit loss. Two early
+  `send_watch` hang timeouts (egress/CDN flakiness) self-recovered;
+  watchdog did not need to fire. Detection + recovery worked as
+  designed; no code changes needed from this run.
+
 ## 2026-12-08
 
 ### Added
