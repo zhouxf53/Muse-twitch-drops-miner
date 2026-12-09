@@ -8,6 +8,26 @@ this repo tracks a living build, not versioned releases.
 ## 2026-12-08
 
 ### Fixed
+- Restart signal no longer causes ~30s of silence: the watch loop
+  clears `_watching_restart` right before `send_watch` and skips the
+  cadence wait when a restart is pending. Previously a stale signal
+  (set during sleep or mid-chunk-loop, with `_watch_sleep` skipped
+  whenever `send_watch` itself took ≥30s) made the next `send_watch`
+  return before requesting any chunks — on every drop claim and
+  inventory reload.
+- `stop_watching()` sets the restart signal, so channel switches and
+  watchdog rotations abort in-progress chunk fetching for the old
+  channel immediately.
+- Watchdog progress now also counts websocket drop-progress events,
+  not only the CurrentDrop GQL poll. A broken GQL query (e.g. rotated
+  persisted-query hash) could otherwise rotate earning channels onto
+  the 30-minute skip list.
+- Single-channel watchdog re-roll actually resets something: clears
+  the channel's seen-chunk set so the next fetch re-requests the full
+  playlist immediately.
+- Launcher refuses to start while another miner is running (instead
+  of unconditionally clearing the single-instance lock) and aborts on
+  a malformed `settings.json` instead of silently replacing it.
 - Watchdog moved out of the watch loop into its own task sharing
   `_wd_*` progress state. It now covers stalls the loop cannot observe
   itself: idle channel selection and hung retrying requests. When the

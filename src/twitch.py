@@ -935,9 +935,12 @@ class Twitch:
                 self._wd_minutes = None
                 self._wd_progress_at = time()
             wait: float = 30.0 - (time() - last_fetch)
-            if wait > 0:
+            if wait > 0 and not self._watching_restart.is_set():
+                # a pending restart (drop claim, channel switch) fetches
+                # immediately instead of sleeping out the cadence
                 await self._watch_sleep(wait)
             last_fetch = time()
+            self._watching_restart.clear()
             try:
                 # bound the call: request() retries 5xx/connection errors
                 # forever, so a playlist-CDN outage would otherwise hang
@@ -1060,6 +1063,7 @@ class Twitch:
                     f"(stuck at {self._wd_minutes}); no alternative, "
                     "re-rolling session on same channel"
                 )
+                watching._seen_chunks.clear()
                 self.stop_watching()
             else:
                 logger.warning(
@@ -1167,6 +1171,9 @@ class Twitch:
         self.gui.clear_drop()
         self.watching_channel.clear()
         self.gui.channels.clear_watching()
+        # abort any in-progress chunk fetching for the old channel;
+        # the watch loop clears the signal before its next send_watch
+        self._watching_restart.set()
 
     def restart_watching(self):
         self.gui.progress.stop_timer()
@@ -1339,6 +1346,15 @@ class Twitch:
         if drop is not None and drop.can_earn(self.watching_channel.get_with_default(None)):
             # the received payload is for the drop we expected
             drop.update_minutes(message["data"]["current_progress_min"])
+            # ROBUSTNESS: websocket progress counts for the watchdog too,
+            # not only the CurrentDrop GQL poll
+            cur = message["data"]["current_progress_min"]
+            if drop.id != self._wd_drop_id:
+                self._wd_drop_id = drop.id
+                self._wd_minutes = None
+            if self._wd_minutes is None or cur > self._wd_minutes:
+                self._wd_minutes = cur
+                self._wd_progress_at = time()
 
     @task_wrapper
     async def process_notifications(self, user_id: int, message: JsonType):

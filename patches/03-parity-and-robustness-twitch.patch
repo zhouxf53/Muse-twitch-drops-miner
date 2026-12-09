@@ -52,7 +52,7 @@
          # Add default topics
          self.websocket.add_topics([
              WebsocketTopic("User", "Drops", auth_state.user_id, self.process_drops),
-@@ -893,21 +917,43 @@
+@@ -893,21 +917,46 @@
  
      @task_wrapper(critical=True)
      async def _watch_loop(self) -> NoReturn:
@@ -78,9 +78,12 @@
 +                self._wd_minutes = None
 +                self._wd_progress_at = time()
 +            wait: float = 30.0 - (time() - last_fetch)
-+            if wait > 0:
++            if wait > 0 and not self._watching_restart.is_set():
++                # a pending restart (drop claim, channel switch) fetches
++                # immediately instead of sleeping out the cadence
 +                await self._watch_sleep(wait)
 +            last_fetch = time()
++            self._watching_restart.clear()
 +            try:
 +                # bound the call: request() retries 5xx/connection errors
 +                # forever, so a playlist-CDN outage would otherwise hang
@@ -103,7 +106,7 @@
                  # If the previous update was more than ~60s ago, and the progress tracker
                  # isn't counting down anymore, that means Twitch has temporarily
                  # stopped reporting drop's progress. To ensure the timer keeps at least somewhat
-@@ -928,6 +974,22 @@
+@@ -928,6 +977,22 @@
                  except GQLException:
                      drop_data = None
                  if drop_data is not None:
@@ -126,7 +129,7 @@
                      gql_drop: TimedDrop | None = self._drops.get(drop_data["dropID"])
                      if gql_drop is not None and gql_drop.can_earn(channel):
                          gql_drop.update_minutes(drop_data["currentMinutesWatched"])
-@@ -939,8 +1001,11 @@
+@@ -939,8 +1004,11 @@
                          handled = True
  
                  # Solution 2: If GQL fails, figure out which campaign we're most likely mining
@@ -140,7 +143,7 @@
                      if (active_campaign := self.get_active_campaign(channel)) is not None:
                          active_campaign.bump_minutes(channel)
                          # NOTE: This usually gets overwritten below
-@@ -955,7 +1020,56 @@
+@@ -955,7 +1023,57 @@
                          handled = True
                      else:
                          logger.log(CALL, "No active drop could be determined")
@@ -185,6 +188,7 @@
 +                    f"(stuck at {self._wd_minutes}); no alternative, "
 +                    "re-rolling session on same channel"
 +                )
++                watching._seen_chunks.clear()
 +                self.stop_watching()
 +            else:
 +                logger.warning(
@@ -198,7 +202,7 @@
  
      @task_wrapper(critical=True)
      async def _maintenance_task(self) -> None:
-@@ -996,6 +1110,16 @@
+@@ -996,6 +1114,16 @@
          # exit early if stream is offline
          if not channel.online:
              return False
@@ -215,7 +219,33 @@
          for campaign in self.inventory:
              if (
                  campaign.can_earn(channel)  # let the campaign do the "special games" check
-@@ -1246,7 +1370,7 @@
+@@ -1043,6 +1171,9 @@
+         self.gui.clear_drop()
+         self.watching_channel.clear()
+         self.gui.channels.clear_watching()
++        # abort any in-progress chunk fetching for the old channel;
++        # the watch loop clears the signal before its next send_watch
++        self._watching_restart.set()
+ 
+     def restart_watching(self):
+         self.gui.progress.stop_timer()
+@@ -1215,6 +1346,15 @@
+         if drop is not None and drop.can_earn(self.watching_channel.get_with_default(None)):
+             # the received payload is for the drop we expected
+             drop.update_minutes(message["data"]["current_progress_min"])
++            # ROBUSTNESS: websocket progress counts for the watchdog too,
++            # not only the CurrentDrop GQL poll
++            cur = message["data"]["current_progress_min"]
++            if drop.id != self._wd_drop_id:
++                self._wd_drop_id = drop.id
++                self._wd_minutes = None
++            if self._wd_minutes is None or cur > self._wd_minutes:
++                self._wd_minutes = cur
++                self._wd_progress_at = time()
+ 
+     @task_wrapper
+     async def process_notifications(self, user_id: int, message: JsonType):
+@@ -1246,7 +1386,7 @@
              kwargs["proxy"] = self.settings.proxy
          logger.debug(f"Request: ({method=}, {url=}, {kwargs=})")
          session_timeout = timedelta(seconds=session.timeout.total or 0)

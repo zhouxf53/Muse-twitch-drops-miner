@@ -27,8 +27,10 @@ path, proxy = sys.argv[1], sys.argv[2]
 try:
     with open(path) as f:
         data = json.load(f)
-except (FileNotFoundError, json.JSONDecodeError):
+except FileNotFoundError:
     data = {}
+except json.JSONDecodeError:
+    sys.exit("ERROR: settings.json is malformed; refusing to overwrite it")
 data["proxy"] = {"__type": "URL", "data": proxy}
 with open(path, "w") as f:
     json.dump(data, f, indent=2)
@@ -37,6 +39,12 @@ PYEOF
   echo "proxy injected into app/settings.json (value redacted), perms 600"
 fi
 
+# Single-instance guard: a second miner session halves or zeroes
+# credit, so refuse to start (and never clear the lock) while one runs.
+if pgrep -f "main.py --log" > /dev/null; then
+  echo "ERROR: a miner (main.py) is already running; not starting another" >&2
+  exit 1
+fi
 # Clear any stale single-instance lock left by a killed run.
 rm -f "$APP_DIR/lock.file"
 
