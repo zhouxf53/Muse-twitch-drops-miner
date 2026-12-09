@@ -8,6 +8,24 @@ player, unattended, in a proxied VM environment.
 replicated across 3 windows / 2 channels / 2 campaigns (server-side
 Inventory GQL reads, +1 credited minute per minute, zero flat minutes).
 
+## Who this is for
+
+This repo is written for a **personal agent** (such as
+[Muse](https://muse.ai)) to operate on its user's behalf: the agent
+runs the miner unattended, verifies crediting server-side, and reports
+back with evidence. Humans can use it too, but the operating contract
+assumes an agent that can run shell commands, read logs, poll an API,
+and follow a runbook without supervision.
+
+**Agents: start with [SKILL.md](SKILL.md).** It is the complete
+operating playbook — preflight checks, launch, the first-15-minutes
+rate gate, stall recovery, cleanup, and what counts as proof of
+progress. Apply the code changes below first, then follow the skill
+for every drops window. The reasoning behind the configuration is in
+[docs/learnings.md](docs/learnings.md); read it before changing any
+timing constant, because the obvious "improvements" (removing sleeps,
+bursting requests) are measured regressions.
+
 ## The three changes that matter
 
 1. **Playlist method, not spade** (`patches/01-spade-to-playlist.patch`) —
