@@ -7,6 +7,10 @@ this repo tracks a living build, not versioned releases.
 
 ## 2026-12-09
 
+### Changed
+- README and repo description trimmed to what-it-is + how-to-use;
+  the investigation narrative lives in `docs/learnings.md`.
+
 ### Verified in production
 - First formal run on the reviewed build: official-channel regional
   stream, 60-minute drop claimed at ~0.99x (1/60 → 60/60 in 60 min),
