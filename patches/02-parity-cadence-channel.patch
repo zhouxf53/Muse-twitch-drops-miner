@@ -17,15 +17,23 @@
  
      @classmethod
      def from_acl(cls, twitch: Twitch, data: JsonType) -> Channel:
-@@ -428,7 +429,6 @@
+@@ -428,12 +429,11 @@
          if needs_display:
              self.display()
  
 -    # async def _send_watch_playlist(self) -> bool:
      async def send_watch(self) -> bool:
          """
-         This performs a HEAD request on the stream's current playlist,
-@@ -474,12 +474,21 @@
+-        This performs a HEAD request on the stream's current playlist,
+-        to simulate watching the stream.
+-        Optimally, send every ~20 seconds to advance drops.
++        Fetch the stream playlist and request each unseen chunk
++        (1KB partial GET, paced 1.9s apart) to simulate watching.
++        Call at a ~30s cadence; see the watch loop in twitch.py.
+         """
+         if self._stream is None:
+             return False
+@@ -474,12 +474,25 @@
              for chunk in available_chunks.strip().split("\n")
              if chunk.startswith("http")
          ]
@@ -38,6 +46,10 @@
 -            # without downloading the actual stream data
 -            async with self._twitch.request("HEAD", stream_chunk_url) as head_response:
 -                if head_response.status != 200:
++            if self._twitch._watching_restart.is_set():
++                # channel switch / drop claim requested; stop fetching
++                # this channel's chunks immediately
++                return True
 +            if stream_chunk_url in self._seen_chunks:
 +                continue
 +            async with self._twitch.request(

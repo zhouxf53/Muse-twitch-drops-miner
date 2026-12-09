@@ -43,13 +43,18 @@ bursting requests) are measured regressions.
    pacing, tiles chunk requests continuously across every minute bucket
    at a player-like playlist cadence. That is the parity configuration.
 
-Plus robustness: 6-minute no-server-progress watchdog that rotates
-channels (with a 30-minute skip so channel selection cannot immediately
-re-pick the stalled channel), request retry backoff capped at 30s (was
-180s), session dropID logging on every binding change, a
-`MINER_SKIP_CHANNELS` channel blacklist lever in `can_watch`, and a
-`MINER_HEADLESS=1` guard that exits with an `AUTH_EXPIRED` log line
-instead of hanging on a GUI login prompt when the saved token dies.
+Plus robustness: a 6-minute no-server-progress watchdog running as its
+own task (so it also covers stalls where the watch loop itself is idle
+or hung), rotating channels with a 30-minute skip so selection cannot
+immediately re-pick the stalled channel — or re-rolling the session in
+place when it is the only eligible channel, as with single-channel ACL
+campaigns. Also: `send_watch` bounded by a 120s timeout (the request
+layer retries 5xx/connection errors forever), retry backoff capped at
+30s (was 180s), session dropID logging on every binding change, a
+`MINER_SKIP_CHANNELS` blacklist lever in `can_watch` (login names,
+case-insensitive), and a `MINER_HEADLESS=1` guard that exits with an
+`AUTH_EXPIRED` log line instead of hanging on a GUI login prompt when
+the saved token dies.
 
 ## Layout
 

@@ -431,9 +431,9 @@ class Channel:
 
     async def send_watch(self) -> bool:
         """
-        This performs a HEAD request on the stream's current playlist,
-        to simulate watching the stream.
-        Optimally, send every ~20 seconds to advance drops.
+        Fetch the stream playlist and request each unseen chunk
+        (1KB partial GET, paced 1.9s apart) to simulate watching.
+        Call at a ~30s cadence; see the watch loop in twitch.py.
         """
         if self._stream is None:
             return False
@@ -479,6 +479,10 @@ class Channel:
         # partial GET. Prune the seen set to the current playlist each cycle.
         self._seen_chunks.intersection_update(chunks_list)
         for stream_chunk_url in chunks_list:
+            if self._twitch._watching_restart.is_set():
+                # channel switch / drop claim requested; stop fetching
+                # this channel's chunks immediately
+                return True
             if stream_chunk_url in self._seen_chunks:
                 continue
             async with self._twitch.request(

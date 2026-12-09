@@ -92,8 +92,9 @@ bucket passes with some probability that depends on signal shape:
 The parity configuration is three lines of policy: a 30-second minimum
 interval between playlist fetches, persistent per-channel chunk dedup
 (pruned to the current playlist each cycle), and 1.9s pacing on unseen
-chunks. `CurrentDrop` polling moved to its own 60s timer so it never
-disturbs the cadence.
+chunks. `CurrentDrop` polling runs in-loop on a 60s check after
+`send_watch`, feeding session-binding logs and the watchdog; a slow GQL
+call delays the next fetch, which the 30s floor absorbs.
 
 Measured results, server-side, per-minute reads:
 
@@ -116,8 +117,12 @@ Zero flat minutes in the first two windows. That is parity.
 - **Channel death can stall selection.** When the watched channel goes
   offline and the switch logic finds no candidate, the state machine
   idles until a channel event or the hourly reload — we measured a
-  10+ minute idle. A watchdog that rotates channels after 6 minutes
-  without server progress covers the symptom.
+  10+ minute idle. A watchdog task outside the watch loop, rotating
+  channels after 6 minutes without server progress, covers this and
+  the other stalls the loop cannot observe itself (hung retrying
+  request, repeated watch failures). When the stalled channel is the
+  only eligible one, it re-rolls the session in place instead of
+  skip-listing it.
 - **Retry backoff is a watching bug.** The request layer's exponential
   backoff capped at 180s froze watching through a playlist-CDN outage.
   Cap it at 30s.
@@ -132,6 +137,13 @@ Zero flat minutes in the first two windows. That is parity.
   credits fine today. If Twitch ever rejects Range requests on `.ts`
   segments, re-test full GETs inside the clean 30s loop — the earlier
   full-GET arm was confounded by the 94s cycle.
+- **Cadence floor, not guarantee:** the real playlist interval is
+  max(30s, new chunks × (1.9s + round-trip)). Behind a slow proxy it
+  runs above 30s; that direction is safe (no hammering), it just
+  thins chunk coverage per bucket.
+- **Chunk dedup resets hourly:** channel cleanup replaces Channel
+  objects, dropping `_seen_chunks`; the first cycle after each reload
+  re-fetches the full playlist once, paced as usual. Harmless.
 - The saved device token is bound to the Android client-id; pairing it
   with the web client-id fails auth. The miner also refuses unlinked
   campaigns, and badge/emote campaigns need `enable_badges_emotes`.

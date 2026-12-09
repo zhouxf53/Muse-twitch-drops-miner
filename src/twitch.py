@@ -466,6 +466,15 @@ class Twitch:
         # ROBUSTNESS: channels the watchdog rotated away from, id -> skip-until
         # timestamp. Without this, CHANNEL_SWITCH re-picks the same channel.
         self._watchdog_skip: dict[int, float] = {}
+        # ROBUSTNESS: server-progress state shared between the watch loop
+        # (writer) and the watchdog task (reader). The watchdog runs as its
+        # own task so it also covers stalls where the loop itself is stuck
+        # (idle waiting for a channel, hung inside a retrying request).
+        self._wd_channel_id: int | None = None
+        self._wd_drop_id: str | None = None
+        self._wd_minutes: int | None = None
+        self._wd_progress_at: float = time()
+        self._watchdog_task: asyncio.Task[None] | None = None
         # Websocket
         self.websocket = WebsocketPool(self)
         # Maintenance task
@@ -632,6 +641,10 @@ class Twitch:
         if self._watching_task is not None:
             self._watching_task.cancel()
         self._watching_task = asyncio.create_task(self._watch_loop())
+        if self._watchdog_task is not None:
+            self._watchdog_task.cancel()
+        self._wd_progress_at = time()
+        self._watchdog_task = asyncio.create_task(self._watchdog_loop())
         # Add default topics
         self.websocket.add_topics([
             WebsocketTopic("User", "Drops", auth_state.user_id, self.process_drops),
@@ -911,41 +924,30 @@ class Twitch:
         # while the playlist URL itself is fetched at a player-like cadence.
         last_fetch: float = 0.0
         last_gql_check: float = 0.0
-        # ROBUSTNESS watchdog: rotate if server progress stalls >= 6 min
-        wd_channel_id: int | None = None
-        wd_last_minutes: int | None = None
-        wd_last_progress_at: float = time()
-        wd_session_drop: str | None = None
         while True:
             channel: Channel = await self.watching_channel.get()
             if not channel.online:
                 # if the channel isn't online anymore, we stop watching it
                 self.stop_watching()
                 continue
-            if channel.id != wd_channel_id:
-                wd_channel_id = channel.id
-                wd_last_minutes = None
-                wd_last_progress_at = time()
-            # ROBUSTNESS watchdog: no server progress for 6 min -> rotate.
-            # Checked before send_watch so repeated watch failures (which
-            # continue past the bottom of the loop) cannot bypass it.
-            if time() - wd_last_progress_at > 360:
-                logger.warning(
-                    f"Watchdog: no server progress on {channel.name} for 6 min "
-                    f"(stuck at {wd_last_minutes}); rotating channel"
-                )
-                self._watchdog_skip[channel.id] = time() + 1800
-                wd_channel_id = None
-                wd_last_minutes = None
-                wd_last_progress_at = time()
-                self.stop_watching()
-                self.change_state(State.CHANNEL_SWITCH)
-                continue
+            if channel.id != self._wd_channel_id:
+                self._wd_channel_id = channel.id
+                self._wd_minutes = None
+                self._wd_progress_at = time()
             wait: float = 30.0 - (time() - last_fetch)
             if wait > 0:
                 await self._watch_sleep(wait)
             last_fetch = time()
-            succeeded: bool = await channel.send_watch()
+            try:
+                # bound the call: request() retries 5xx/connection errors
+                # forever, so a playlist-CDN outage would otherwise hang
+                # the loop (and stall detection) indefinitely
+                succeeded: bool = await asyncio.wait_for(
+                    channel.send_watch(), timeout=120
+                )
+            except asyncio.TimeoutError:
+                logger.warning(f"Watch request timed out for channel: {channel.name}")
+                succeeded = False
             if not succeeded:
                 logger.log(CALL, f"Watch requested failed for channel: {channel.name}")
                 await self._watch_sleep(5)
@@ -973,21 +975,21 @@ class Twitch:
                     drop_data = None
                 if drop_data is not None:
                     # ROBUSTNESS: log which drop Twitch bound the session to
-                    if drop_data["dropID"] != wd_session_drop:
-                        wd_session_drop = drop_data["dropID"]
+                    if drop_data["dropID"] != self._wd_drop_id:
+                        self._wd_drop_id = drop_data["dropID"]
                         # new drop restarts minutes at ~0; reset the watchdog
                         # baseline or it false-fires 6 min after a transition
-                        wd_last_minutes = None
-                        wd_last_progress_at = time()
-                        logger.log(CALL, f"Session bound to dropID: {wd_session_drop} (channel: {channel.name})")
-                    if channel.id != wd_channel_id:
-                        wd_channel_id = channel.id
-                        wd_last_minutes = None
-                        wd_last_progress_at = time()
+                        self._wd_minutes = None
+                        self._wd_progress_at = time()
+                        logger.log(CALL, f"Session bound to dropID: {self._wd_drop_id} (channel: {channel.name})")
+                    if channel.id != self._wd_channel_id:
+                        self._wd_channel_id = channel.id
+                        self._wd_minutes = None
+                        self._wd_progress_at = time()
                     cur_minutes = drop_data["currentMinutesWatched"]
-                    if wd_last_minutes is None or cur_minutes > wd_last_minutes:
-                        wd_last_minutes = cur_minutes
-                        wd_last_progress_at = time()
+                    if self._wd_minutes is None or cur_minutes > self._wd_minutes:
+                        self._wd_minutes = cur_minutes
+                        self._wd_progress_at = time()
                     gql_drop: TimedDrop | None = self._drops.get(drop_data["dropID"])
                     if gql_drop is not None and gql_drop.can_earn(channel):
                         gql_drop.update_minutes(drop_data["currentMinutesWatched"])
@@ -999,8 +1001,11 @@ class Twitch:
                         handled = True
 
                 # Solution 2: If GQL fails, figure out which campaign we're most likely mining
-                # right now, and then bump up the minutes on it's drops
-                if not handled:
+                # right now, and then bump up the minutes on it's drops.
+                # Gated on the websocket having gone quiet (upstream gate):
+                # this block now runs every 60s for watchdog/session state,
+                # and an ungated bump would double-count local progress.
+                if not handled and self.gui.progress.minute_almost_done():
                     if (active_campaign := self.get_active_campaign(channel)) is not None:
                         active_campaign.bump_minutes(channel)
                         # NOTE: This usually gets overwritten below
@@ -1015,6 +1020,56 @@ class Twitch:
                         handled = True
                     else:
                         logger.log(CALL, "No active drop could be determined")
+
+    @task_wrapper()
+    async def _watchdog_loop(self) -> NoReturn:
+        """
+        ROBUSTNESS: rotate if server-reported progress stalls for 6 min.
+
+        Runs as its own task, outside the watch loop, so it covers stalls
+        the loop cannot observe itself: idle waiting for a channel to be
+        selected, or hung inside a retrying request. The watch loop
+        publishes progress into the _wd_* fields; this task only reads.
+        """
+        while True:
+            await asyncio.sleep(30)
+            if time() - self._wd_progress_at <= 360:
+                continue
+            watching = self.watching_channel.get_with_default(None)
+            alternatives = [
+                c for c in self.channels.values()
+                if (watching is None or c.id != watching.id) and self.can_watch(c)
+            ]
+            if watching is None and not alternatives:
+                # nothing watchable right now; don't spam state changes
+                self._wd_progress_at = time()
+                continue
+            if watching is not None and alternatives:
+                logger.warning(
+                    f"Watchdog: no server progress on {watching.name} for 6 min "
+                    f"(stuck at {self._wd_minutes}); rotating channel"
+                )
+                self._watchdog_skip[watching.id] = time() + 1800
+                self.stop_watching()
+            elif watching is not None:
+                # only eligible channel (e.g. single-channel ACL campaign):
+                # skip-listing it would stop earning entirely, so re-roll
+                # the session on the same channel instead
+                logger.warning(
+                    f"Watchdog: no server progress on {watching.name} for 6 min "
+                    f"(stuck at {self._wd_minutes}); no alternative, "
+                    "re-rolling session on same channel"
+                )
+                self.stop_watching()
+            else:
+                logger.warning(
+                    "Watchdog: idle with watchable channels available; "
+                    "requesting channel switch"
+                )
+            self._wd_channel_id = None
+            self._wd_minutes = None
+            self._wd_progress_at = time()
+            self.change_state(State.CHANNEL_SWITCH)
 
     @task_wrapper(critical=True)
     async def _maintenance_task(self) -> None:

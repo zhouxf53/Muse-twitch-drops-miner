@@ -40,9 +40,10 @@
   Local "active search" estimates do not count.
 
 ## During / after
-- The 6-min watchdog rotates channels on stalls and skips the stalled
-  channel for 30 min; if watching is still stuck >5 min (e.g.
-  playlist-CDN outage), restart the miner.
+- The 6-min watchdog (its own task) rotates channels on stalls and
+  skips the stalled channel for 30 min, or re-rolls the session in
+  place if it is the only eligible channel. `MINER_SKIP_CHANNELS`
+  takes login names (case-insensitive), not display names.
 - Drops auto-claim on completion; verify the claimed set with a final
   Inventory read before stopping.
 - Cleanup: SIGTERM, verify no process remains, remove `lock.file`,
