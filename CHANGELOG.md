@@ -50,7 +50,10 @@ this repo tracks a living build, not versioned releases.
   stalled channel is the only eligible one (single-channel ACL
   campaign), it re-rolls the session in place instead of skip-listing
   the only channel that can earn.
-- `send_watch` bounded by a 120s timeout; the request layer retries
+- `send_watch` bounded by a 75s timeout (120s initially; an e2e run
+  the same evening showed recurring request hangs, and 75s cuts the
+  stall cost while staying well above a normal ~30-45s cycle); the
+  request layer retries
   5xx/connection errors forever, so a playlist-CDN outage could hang
   the loop indefinitely.
 - Local `bump_minutes` fallback re-gated on websocket silence

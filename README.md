@@ -97,7 +97,7 @@ own task (so it also covers stalls where the watch loop itself is idle
 or hung), rotating channels with a 30-minute skip so selection cannot
 immediately re-pick the stalled channel — or re-rolling the session in
 place when it is the only eligible channel, as with single-channel ACL
-campaigns. Also: `send_watch` bounded by a 120s timeout (the request
+campaigns. Also: `send_watch` bounded by a 75s timeout (the request
 layer retries 5xx/connection errors forever), retry backoff capped at
 30s (was 180s), session dropID logging on every binding change, a
 `MINER_SKIP_CHANNELS` blacklist lever in `can_watch` (login names,

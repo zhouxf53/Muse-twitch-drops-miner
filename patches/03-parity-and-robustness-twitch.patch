@@ -89,7 +89,7 @@
 +                # forever, so a playlist-CDN outage would otherwise hang
 +                # the loop (and stall detection) indefinitely
 +                succeeded: bool = await asyncio.wait_for(
-+                    channel.send_watch(), timeout=120
++                    channel.send_watch(), timeout=75
 +                )
 +            except asyncio.TimeoutError:
 +                logger.warning(f"Watch request timed out for channel: {channel.name}")
