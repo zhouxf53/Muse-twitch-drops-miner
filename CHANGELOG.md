@@ -7,6 +7,12 @@ this repo tracks a living build, not versioned releases.
 
 ## 2026-12-08
 
+### Added
+- SKILL.md first-time login section: how the account token is obtained
+  (interactive OAuth device-code flow producing `app/cookies.jar`,
+  user enters the code, game-account linking requirement). The docs
+  previously assumed `cookies.jar` already existed.
+
 ### Fixed
 - Restart signal no longer causes ~30s of silence: the watch loop
   clears `_watching_restart` right before `send_watch` and skips the

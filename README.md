@@ -18,7 +18,8 @@ assumes an agent that can run shell commands, read logs, poll an API,
 and follow a runbook without supervision.
 
 **Agents: start with [SKILL.md](SKILL.md).** It is the complete
-operating playbook — preflight checks, launch, the first-15-minutes
+operating playbook — first-time login (device-code flow that produces
+`app/cookies.jar`), preflight checks, launch, the first-15-minutes
 rate gate, stall recovery, cleanup, and what counts as proof of
 progress. Apply the code changes below first, then follow the skill
 for every drops window. The reasoning behind the configuration is in
