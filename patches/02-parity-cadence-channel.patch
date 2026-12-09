@@ -1,0 +1,49 @@
+--- ../app/channel.py.bak-solidified	2026-12-08 16:16:31.609064174 -0800
++++ ../app/channel.py	2026-12-08 16:16:31.636156648 -0800
+@@ -161,7 +161,7 @@
+ class Channel:
+     __slots__ = (
+         "_twitch", "_gui_channels", "id", "_login", "_display_name", "_spade_url",
+-        "_stream", "_pending_stream_up", "acl_based"
++        "_stream", "_pending_stream_up", "acl_based", "_seen_chunks"
+     )
+ 
+     def __init__(
+@@ -186,6 +186,7 @@
+         # • if we're watching a non-based channel, a based channel going up triggers a switch
+         # • not cleaned up unless they're streaming a game we haven't selected
+         self.acl_based: bool = acl_based
++        self._seen_chunks: set[URLType] = set()
+ 
+     @classmethod
+     def from_acl(cls, twitch: Twitch, data: JsonType) -> Channel:
+@@ -473,22 +474,21 @@
+             for chunk in available_chunks.strip().split("\n")
+             if chunk.startswith("http")
+         ]
+-        # DEC 8 TEST 6 (paced GET): burst HEADs may be discounted as bot-like.
+-        # Mimic real playback: fetch each chunk once, paced ~2s apart (the
+-        # chunk interval), as a partial GET (first 1 KB) instead of a HEAD.
+-        seen_chunks: set[URLType] = set()
++        # ARM 1 (Dec 8): persistent cross-cycle dedup. Fetch only chunks not
++        # seen in previous playlist fetches, paced 1.9s apart (chunk cadence),
++        # partial GET. Prune the seen set to the current playlist each cycle.
++        self._seen_chunks.intersection_update(chunks_list)
+         for stream_chunk_url in chunks_list:
+-            if stream_chunk_url in seen_chunks:
++            if stream_chunk_url in self._seen_chunks:
+                 continue
+-            seen_chunks.add(stream_chunk_url)
++            self._seen_chunks.add(stream_chunk_url)
+             async with self._twitch.request(
+                 "GET", stream_chunk_url, headers={"Range": "bytes=0-1023"}
+             ) as chunk_response:
+                 if chunk_response.status not in (200, 206):
+                     return False
+-                # consume the 1 KB body so the connection is cleanly closed
+                 await chunk_response.read()
+-            await asyncio.sleep(2)
++            await asyncio.sleep(1.9)
+         return True
+ 
+     async def _send_watch_spade(self) -> bool:
