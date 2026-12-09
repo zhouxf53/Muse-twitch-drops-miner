@@ -71,6 +71,7 @@ the saved token dies.
   robustness vs the pre-parity build)
 - `run-miner-source.sh` — sanitized template launcher (Xvfb, optional
   proxy injection, headless auth guard); adapt paths to your layout
+- `CHANGELOG.md` — dated record of fixes and robustness changes
 - `docs/learnings.md` — the full A/B matrix, dead ends, and the
   per-minute-bucket scoring model that explains partial credit
 - `SKILL.md` — operating playbook (preflight, launch, rate gate,
