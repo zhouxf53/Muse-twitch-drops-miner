@@ -5,6 +5,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Dates are the day the change was measured/merged, not release tags —
 this repo tracks a living build, not versioned releases.
 
+## 2026-12-11
+
+### Fixed
+- Headless GUI image loading: with `MINER_HEADLESS=1`, the image cache
+  now returns a shared 1x1 placeholder instead of decoding hundreds of
+  campaign/benefit images into X pixmaps. Three launches died ~1 min
+  after login with X `BadAlloc` (X_CreatePixmap) under host memory
+  pressure before this fix; the next launch ran clean.
+
+### Verified in production
+- Armchair Admirals drop (official channel, 60-minute requirement as
+  configured on Twitch): claimed at ~1.0x. Campaign appeared in the
+  dashboard ~16 min after the advertised window start; one deliberate
+  restart to load it, one host runtime restart at 55/60 relaunched
+  within ~1 min with no credit loss. One websocket reconnect
+  self-recovered; watchdog did not need to fire.
+
 ## 2026-12-09
 
 ### Added

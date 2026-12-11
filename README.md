@@ -61,7 +61,8 @@ one credited session per account; a second session steals the slot.
 
 - `SKILL.md` — operating playbook for agents
 - `patches/` — the changes as diffs (01: spade→playlist for old
-  checkouts; 02: channel.py vs upstream HEAD; 03: twitch.py)
+  checkouts; 02: channel.py vs upstream HEAD; 03: twitch.py;
+  04: cache.py headless image placeholder)
 - `src/` — full modified `channel.py` / `twitch.py`
 - `run-miner-source.sh` — template launcher (Xvfb, optional proxy
   injection, headless auth guard)
