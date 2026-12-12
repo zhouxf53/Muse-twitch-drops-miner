@@ -50,8 +50,29 @@ fi
 rm -f "$APP_DIR/lock.file"
 
 cd "$APP_DIR"
+
+# Lifecycle log: distinguish VM/container teardown from OOM/crash after a
+# silent death. A new boot_id with no prior EXIT line = VM was replaced;
+# same boot_id + rc=137 = SIGKILL/OOM; rc=1 = process crash; rc=143 =
+# SIGTERM. (Silent mid-run deaths on a cloud VM traced to VM restarts:
+# the log ends right after "Websocket connection problem (sleep: 1s)"
+# because the network namespace drops a beat before SIGKILL.)
+DIAG_LOG="$APP_DIR/lifecycle.log"
+log_event() {
+  printf '%s boot_id=%s pid=%s %s\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown)" \
+    "$$" "$1" >> "$DIAG_LOG"
+}
+trap 'log_event "SIGNAL=SIGTERM"' TERM
+trap 'log_event "SIGNAL=SIGINT"' INT
+log_event "START mem_avail=$(awk '/MemAvailable/{print $2}' /proc/meminfo)kB"
+
 # MINER_HEADLESS=1: exit(3) with an AUTH_EXPIRED log line instead of
 # hanging on a GUI login prompt when the saved token is rejected.
 # -vvv = CALL logging (drop progress / watch events); the default level
 # leaves log.txt nearly empty. Extra args are passed through.
-MINER_HEADLESS=1 exec xvfb-run -a "$PYTHON" "$APP_DIR/main.py" --log -vvv "$@"
+MINER_HEADLESS=1 xvfb-run -a "$PYTHON" "$APP_DIR/main.py" --log -vvv "$@"
+RC=$?
+log_event "EXIT rc=$RC mem_avail=$(awk '/MemAvailable/{print $2}' /proc/meminfo)kB"
+exit "$RC"

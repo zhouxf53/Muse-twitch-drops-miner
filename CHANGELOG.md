@@ -14,6 +14,15 @@ this repo tracks a living build, not versioned releases.
   after login with X `BadAlloc` (X_CreatePixmap) under host memory
   pressure before this fix; the next launch ran clean.
 
+### Added
+- Launcher lifecycle log (`app/lifecycle.log`): boot_id + exit code on
+  every start/exit, so a silent death can be attributed after the fact —
+  new boot_id with no EXIT line means the VM/container was replaced
+  (the cause of several silent mid-run deaths; signature in log.txt is
+  a final "Websocket connection problem (sleep: 1s)" with no
+  "Websocket stopped."), rc=137 same-boot means SIGKILL/OOM, rc=1 a
+  process crash.
+
 ### Verified in production
 - Armchair Admirals drop (official channel, 60-minute requirement as
   configured on Twitch): claimed at ~1.0x. Campaign appeared in the
