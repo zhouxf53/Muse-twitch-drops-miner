@@ -1,0 +1,59 @@
+--- a/twitch.py
++++ b/twitch.py
+@@ -620,6 +620,9 @@
+                 break
+             except ReloadRequest:
+                 await self.shutdown()
++            except Exception:
++                logger.exception("Unhandled exception in _run")
++                raise
+             except ExitRequest:
+                 break
+             except aiohttp.ContentTypeError as exc:
+@@ -1541,18 +1544,34 @@
+     ) -> dict[str, JsonType]:
+         campaign_ids: dict[str, JsonType] = dict(campaigns_chunk)
+         auth_state = await self.get_auth()
+-        response_list: list[JsonType] = await self.gql_request(
+-            [
+-                GQL_QUERIES["CampaignDetails"].with_variables(
+-                    {"channelLogin": str(auth_state.user_id), "dropID": cid}
+-                )
+-                for cid in campaign_ids
+-            ]
+-        )
+-        fetched_data: dict[str, JsonType] = {
+-            (campaign_data := response_json["data"]["user"]["dropCampaign"])["id"]: campaign_data
+-            for response_json in response_list
+-        }
++
++        def details_op(cid: str) -> GQLOperation:
++            return GQL_QUERIES["CampaignDetails"].with_variables(
++                {"channelLogin": str(auth_state.user_id), "dropID": cid}
++            )
++
++        try:
++            response_list: list[JsonType] = await self.gql_request(
++                [details_op(cid) for cid in campaign_ids]
++            )
++        except Exception:
++            # One campaign whose details persistently return a service
++            # error must not block the whole inventory load (seen
++            # 2026-12-16: batched details failed, miner idled with the
++            # websocket stopped). Retry per campaign, skip failures.
++            response_list = []
++            for cid in campaign_ids:
++                try:
++                    response_list.append(await self.gql_request(details_op(cid)))
++                except Exception:
++                    logger.error(f"Skipping campaign {cid}: details fetch failed")
++        fetched_data: dict[str, JsonType] = {}
++        for response_json in response_list:
++            campaign_data = (
++                ((response_json.get("data") or {}).get("user") or {}).get("dropCampaign")
++            )
++            if campaign_data:
++                fetched_data[campaign_data["id"]] = campaign_data
+         return self._merge_data(campaign_ids, fetched_data)
+ 
+     async def fetch_inventory(self) -> None:

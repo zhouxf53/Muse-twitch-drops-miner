@@ -5,6 +5,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Dates are the day the change was measured/merged, not release tags —
 this repo tracks a living build, not versioned releases.
 
+## 2026-12-16 (later)
+
+### Fixed
+- One campaign whose details persistently return a Twitch service
+  error no longer blocks the whole inventory load: batched
+  DropCampaignDetails now falls back to per-campaign requests and
+  skips failures (`patches/05-campaign-details-skip.patch`).
+  Previously the miner idled with the websocket stopped and no
+  error logged. Unhandled exceptions in the main loop are now
+  logged with a traceback instead of dying silently.
+
 ## 2026-12-16
 
 ### Verified in production
