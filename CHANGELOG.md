@@ -5,6 +5,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Dates are the day the change was measured/merged, not release tags —
 this repo tracks a living build, not versioned releases.
 
+## 2026-12-16
+
+### Verified in production
+- Regional holiday stream drop (official channel, 60-minute
+  requirement): claimed at 1.0x, rate gate 11/11 minutes, zero
+  watchdog fires, zero send_watch timeouts, no restarts. Clean
+  shutdown recorded in lifecycle.log as EXIT rc=143.
+
 ## 2026-12-11
 
 ### Fixed
